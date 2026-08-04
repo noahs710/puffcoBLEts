@@ -37,41 +37,27 @@ export interface ConnectOptions {
 export async function connect(opts: ConnectOptions = {}): Promise<PuffcoDevice> {
   const bt = getBluetooth();
   const services = Array.from(new Set([...PUFFCO_SERVICES, ...(opts.optionalServices ?? [])]));
-  // On Bluefy the full Puffco filter fan-out (101 filters) renders a
-  // blank chooser. Use the simplified set (just LORAX_SERVICE) there;
-  // fall back to the full set if the simplified set returns nothing.
-  let filters: Array<Record<string, unknown>>;
-  if (isBluefyBrowser()) {
-    filters = buildSimplifiedFilters();
-  } else {
-    filters = buildPuffcoFilters(opts.namePrefix ? { namePrefix: opts.namePrefix } : {});
-  }
+  // On Bluefy, the Puffco device does NOT advertise the LORAX_SERVICE
+  // UUID in its advertisement packet, so `requestDevice` with service
+  // filters (or the full 101-filter fan-out) renders a BLANK chooser.
+  // The only filter that populates the chooser on Bluefy is
+  // `acceptAllDevices: true` — which shows every nearby BLE device so
+  // the user can scroll to their Puffco. `optionalServices` grants
+  // GATT access to the LORAX service after connecting. The full filter
+  // set is kept as a fallback in case a future Bluefy build supports
+  // service-filtered choosers.
   let device: BTDevice;
-  try {
-    device = await bt.requestDevice({ filters, optionalServices: services });
-  } catch (err) {
-    const name = (err as { name?: string })?.name ?? '';
-    if (name === 'AbortError' || name === 'NotFoundError') {
-      // On Bluefy, NotFoundError can mean "filter matched no devices"
-      // rather than user cancellation. If the simplified filter found
-      // nothing, fall back to the full set before giving up.
-      if (isBluefyBrowser() && name === 'NotFoundError') {
-        try {
-          device = await bt.requestDevice({
-            filters: buildPuffcoFilters(opts.namePrefix ? { namePrefix: opts.namePrefix } : {}),
-            optionalServices: services,
-          });
-        } catch (err2) {
-          const name2 = (err2 as { name?: string })?.name ?? '';
-          if (name2 === 'AbortError' || name2 === 'NotFoundError') {
-            throw new PuffcoDeviceNotFound('No device selected or chooser cancelled', err2);
-          }
-          throw err2;
-        }
-      } else {
+  if (isBluefyBrowser()) {
+    device = await requestDeviceBluefy(bt, services, opts.namePrefix);
+  } else {
+    const filters = buildPuffcoFilters(opts.namePrefix ? { namePrefix: opts.namePrefix } : {});
+    try {
+      device = await bt.requestDevice({ filters, optionalServices: services });
+    } catch (err) {
+      const name = (err as { name?: string })?.name ?? '';
+      if (name === 'AbortError' || name === 'NotFoundError') {
         throw new PuffcoDeviceNotFound('No device selected or chooser cancelled', err);
       }
-    } else {
       throw err;
     }
   }
@@ -83,6 +69,56 @@ export async function connect(opts: ConnectOptions = {}): Promise<PuffcoDevice> 
   const transport = await retryGattOp(() => createTransport(server, device), 'createTransport');
   await retryGattOp(() => authenticate(transport), 'authenticate');
   return new PuffcoDevice(transport);
+}
+
+/** Bluefy-specific `requestDevice` with a 3-tier fallback:
+ *    1. `acceptAllDevices: true` + `optionalServices` (shows all BLE
+ *       devices — the only filter that populates the chooser on Bluefy
+ *       since Puffco devices don't advertise LORAX_SERVICE pre-connect).
+ *    2. Full Puffco filter fan-out (in case a future Bluefy build
+ *       supports service-filtered choosers).
+ *    3. Simplified LORAX_SERVICE-only filter (last resort).
+ *
+ *  Each tier is tried only if the previous threw NotFoundError (no
+ *  devices matched). AbortError (user dismissed the chooser) is
+ *  surfaced immediately as PuffcoDeviceNotFound. */
+async function requestDeviceBluefy(
+  bt: ReturnType<typeof getBluetooth>,
+  services: string[],
+  namePrefix?: string,
+): Promise<BTDevice> {
+  const tiers: Array<{ label: string; args: { filters?: Array<Record<string, unknown>>; acceptAllDevices?: boolean; optionalServices: string[] } }> = [
+    {
+      label: 'acceptAllDevices',
+      args: { acceptAllDevices: true, optionalServices: services },
+    },
+    {
+      label: 'fullFilters',
+      args: { filters: buildPuffcoFilters(namePrefix ? { namePrefix } : {}), optionalServices: services },
+    },
+    {
+      label: 'simplifiedFilters',
+      args: { filters: buildSimplifiedFilters(), optionalServices: services },
+    },
+  ];
+  let lastErr: unknown;
+  for (const tier of tiers) {
+    try {
+      return await bt.requestDevice(tier.args);
+    } catch (err) {
+      lastErr = err;
+      const name = (err as { name?: string })?.name ?? '';
+      // AbortError = user dismissed the chooser — don't try further
+      // tiers, surface immediately.
+      if (name === 'AbortError') {
+        throw new PuffcoDeviceNotFound('No device selected or chooser cancelled', err);
+      }
+      // NotFoundError = this tier matched no devices — try the next.
+      // Any other error is unexpected — surface it.
+      if (name !== 'NotFoundError') throw err;
+    }
+  }
+  throw new PuffcoDeviceNotFound('No Puffco device found in the Bluefy chooser', lastErr);
 }
 
 /** Re-attach to a previously-granted device WITHOUT opening the
