@@ -25,6 +25,7 @@ import { frame, readShortCmd, writeShortCmd } from '../lorax/frames';
 import { runCommand, type RunCommandOptions } from './runCommand';
 import { encodeValue, decodeValue, type LoraxType } from '../lorax/codec';
 import { PuffcoNotConnected } from '../errors';
+import { retryGattOp } from '../bluefy';
 
 export interface Transport {
   readonly device: BTDevice;
@@ -55,22 +56,41 @@ export interface Transport {
  *  return a Transport. Faithful port of PuffcoBLE's `connect` +
  *  `trigger_bonding`. */
 export async function createTransport(server: BTServer, device: BTDevice): Promise<Transport> {
-  const service = await server.getPrimaryService(LORAX_SERVICE);
+  // Wrap each GATT discovery op in retryGattOp — on Bluefy (iOS),
+  // getPrimaryService / getCharacteristic can transiently throw
+  // "GATT error 2" (discovery not complete after bonding). The wrapper
+  // is a passthrough on non-Bluefy browsers.
+  const service: BTService = await retryGattOp(
+    () => server.getPrimaryService(LORAX_SERVICE),
+    'getPrimaryService(LORAX_SERVICE)',
+  );
 
   // Resolve the four Lorax characteristics by their canonical UUIDs.
-  const cmdChar = await service.getCharacteristic(LORAX_CHARACTERISTIC.COMMAND);
-  const replyChar = await service.getCharacteristic(LORAX_CHARACTERISTIC.REPLY);
+  const cmdChar = await retryGattOp(
+    () => service.getCharacteristic(LORAX_CHARACTERISTIC.COMMAND),
+    'getCharacteristic(COMMAND)',
+  );
+  const replyChar = await retryGattOp(
+    () => service.getCharacteristic(LORAX_CHARACTERISTIC.REPLY),
+    'getCharacteristic(REPLY)',
+  );
   let eventChar: BTCharacteristic | null = null;
   try {
-    eventChar = await service.getCharacteristic(LORAX_CHARACTERISTIC.EVENT);
+    eventChar = await retryGattOp(
+      () => service.getCharacteristic(LORAX_CHARACTERISTIC.EVENT),
+      'getCharacteristic(EVENT)',
+    );
   } catch {
     eventChar = null; // EVENT is optional for poll-only telemetry.
   }
 
   // Trigger bonding by reading the VERSION characteristic, exactly as
   // PuffcoBLE's `trigger_bonding` does.
-  const versionChar = await service.getCharacteristic(LORAX_CHARACTERISTIC.VERSION);
-  await versionChar.readValue();
+  const versionChar = await retryGattOp(
+    () => service.getCharacteristic(LORAX_CHARACTERISTIC.VERSION),
+    'getCharacteristic(VERSION)',
+  );
+  await retryGattOp(() => versionChar.readValue(), 'readValue(VERSION)');
 
   // Build the transport.
   const transport: Transport = {

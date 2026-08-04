@@ -64,6 +64,14 @@ export { getProductInfo, type ProductInfo } from './paths/productInfo';
 export { revisionNumberToString } from './paths/revision';
 export { buildPuffcoFilters, PUFFCO_SERVICES, PUFFCO_COMPANY_ID, PUFFCO_NAME_PREFIXES } from './paths/filters';
 
+// ─── Bluefy (iOS Web Bluetooth) resilience ────────────────────
+export {
+  isBluefyBrowser,
+  buildSimplifiedFilters,
+  retryGattOp,
+  GATT_RETRY_DELAYS_MS,
+} from './bluefy';
+
 // ─── Telemetry ───────────────────────────────────────────────
 export {
   createTelemetryApi,

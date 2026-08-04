@@ -1,6 +1,6 @@
 {
   "name": "puffcoble-ts",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "TypeScript Web Bluetooth library for Puffco Peak Pro / Proxy over the Lorax protocol. Faithful port of github.com/Fr0st3h/PuffcoBLE.",
   "license": "MIT",
   "type": "module",
