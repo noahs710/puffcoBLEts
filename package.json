@@ -1,0 +1,43 @@
+{
+  "name": "puffcoble-ts",
+  "version": "0.1.0",
+  "description": "TypeScript Web Bluetooth library for Puffco Peak Pro / Proxy over the Lorax protocol. Faithful port of github.com/Fr0st3h/PuffcoBLE.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "cbor-x": "^1.6.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.1",
+    "typescript": "^5.7.3",
+    "vitest": "^2.1.9"
+  },
+  "keywords": [
+    "puffco",
+    "peak-pro",
+    "proxy",
+    "ble",
+    "bluetooth",
+    "lorax",
+    "web-bluetooth"
+  ]
+}
